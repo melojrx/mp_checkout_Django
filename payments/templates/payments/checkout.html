@@ -1,0 +1,456 @@
+{% extends 'base.html' %}
+{% load static %}
+
+{% block title %}Checkout - MercadoPago{% endblock %}
+
+{% block extra_css %}
+<style>
+    .checkout-container {
+        max-width: 600px;
+        margin: 50px auto;
+    }
+
+    .payment-method-card {
+        cursor: pointer;
+        transition: all 0.3s;
+        border: 2px solid transparent;
+    }
+
+    .payment-method-card:hover {
+        transform: translateY(-5px);
+        box-shadow: 0 10px 20px rgba(0,0,0,0.1);
+    }
+
+    .payment-method-card.active {
+        border-color: #0d6efd;
+        background-color: #e7f1ff;
+    }
+
+    .payment-icon {
+        font-size: 3rem;
+        margin-bottom: 10px;
+    }
+
+    .spinner-overlay {
+        position: fixed;
+        top: 0;
+        left: 0;
+        width: 100%;
+        height: 100%;
+        background: rgba(0,0,0,0.7);
+        display: none;
+        justify-content: center;
+        align-items: center;
+        z-index: 9999;
+    }
+
+    .spinner-overlay.active {
+        display: flex;
+    }
+</style>
+{% endblock %}
+
+{% block content %}
+<div class="checkout-container">
+    <div class="card shadow">
+        <div class="card-body p-4">
+            <h2 class="text-center mb-4">
+                <i class="fas fa-shopping-cart text-primary"></i>
+                Checkout
+            </h2>
+
+            <!-- Mensagens de erro/sucesso -->
+            <div id="alert-container"></div>
+
+            <form id="payment-form">
+                {% csrf_token %}
+
+                <!-- Seleção do Método de Pagamento -->
+                <div class="mb-4">
+                    <h5 class="mb-3">Escolha o método de pagamento</h5>
+                    <div class="row g-3">
+                        <div class="col-4">
+                            <div class="payment-method-card card text-center p-3 active" data-method="card">
+                                <div class="payment-icon">
+                                    <i class="fas fa-credit-card text-primary"></i>
+                                </div>
+                                <small class="fw-bold">Cartão</small>
+                            </div>
+                        </div>
+                        <div class="col-4">
+                            <div class="payment-method-card card text-center p-3" data-method="pix">
+                                <div class="payment-icon">
+                                    <i class="fas fa-qrcode text-success"></i>
+                                </div>
+                                <small class="fw-bold">PIX</small>
+                            </div>
+                        </div>
+                        <div class="col-4">
+                            <div class="payment-method-card card text-center p-3" data-method="boleto">
+                                <div class="payment-icon">
+                                    <i class="fas fa-barcode text-warning"></i>
+                                </div>
+                                <small class="fw-bold">Boleto</small>
+                            </div>
+                        </div>
+                    </div>
+                    <input type="hidden" name="payment_method" id="payment_method" value="card">
+                </div>
+
+                <!-- Campos Comuns -->
+                <div class="mb-3">
+                    <label class="form-label">E-mail</label>
+                    <input type="email" name="email" class="form-control" required>
+                </div>
+
+                <div class="mb-3">
+                    <label class="form-label">CPF</label>
+                    <input type="text" name="identification_number" class="form-control"
+                           placeholder="000.000.000-00" maxlength="14" required>
+                </div>
+
+                <div class="mb-3">
+                    <label class="form-label">Valor (R$)</label>
+                    <input type="number" name="amount" class="form-control"
+                           value="100.00" step="0.01" min="0.01" required>
+                </div>
+
+                <div class="mb-3">
+                    <label class="form-label">Descrição</label>
+                    <input type="text" name="description" class="form-control"
+                           value="Pagamento de teste" required>
+                </div>
+
+                <!-- Campos Específicos de Cartão -->
+                <div id="card-fields">
+                    <hr class="my-4">
+                    <h5 class="mb-3">Dados do Cartão</h5>
+
+                    <div class="mb-3">
+                        <label class="form-label">Número do Cartão</label>
+                        <input type="text" name="card_number" class="form-control"
+                               placeholder="0000 0000 0000 0000" maxlength="19">
+                    </div>
+
+                    <div class="row">
+                        <div class="col-6 mb-3">
+                            <label class="form-label">Validade (MM/AAAA)</label>
+                            <div class="row g-2">
+                                <div class="col-6">
+                                    <input type="text" name="expiration_month" class="form-control"
+                                           placeholder="MM" maxlength="2">
+                                </div>
+                                <div class="col-6">
+                                    <input type="text" name="expiration_year" class="form-control"
+                                           placeholder="AAAA" maxlength="4">
+                                </div>
+                            </div>
+                        </div>
+                        <div class="col-6 mb-3">
+                            <label class="form-label">CVV</label>
+                            <input type="text" name="security_code" class="form-control"
+                                   placeholder="123" maxlength="4">
+                        </div>
+                    </div>
+
+                    <div class="mb-3">
+                        <label class="form-label">Nome no Cartão</label>
+                        <input type="text" name="cardholder_name" class="form-control"
+                               placeholder="Nome completo">
+                    </div>
+
+                    <div class="mb-3">
+                        <label class="form-label">Parcelas</label>
+                        <select name="installments" class="form-select">
+                            <option value="1">1x sem juros</option>
+                            <option value="2">2x sem juros</option>
+                            <option value="3">3x sem juros</option>
+                            <option value="6">6x sem juros</option>
+                            <option value="12">12x sem juros</option>
+                        </select>
+                    </div>
+                </div>
+
+                <!-- Campos Específicos de PIX -->
+                <div id="pix-fields" style="display:none;">
+                    <hr class="my-4">
+                    <div class="alert alert-info">
+                        <i class="fas fa-info-circle"></i>
+                        Você será redirecionado para a página com o QR Code PIX após confirmar.
+                    </div>
+                </div>
+
+                <!-- Campos Específicos de Boleto -->
+                <div id="boleto-fields" style="display:none;">
+                    <hr class="my-4">
+                    <h5 class="mb-3">Dados Pessoais</h5>
+
+                    <div class="row">
+                        <div class="col-6 mb-3">
+                            <label class="form-label">Nome</label>
+                            <input type="text" name="first_name" class="form-control">
+                        </div>
+                        <div class="col-6 mb-3">
+                            <label class="form-label">Sobrenome</label>
+                            <input type="text" name="last_name" class="form-control">
+                        </div>
+                    </div>
+
+                    <h5 class="mb-3 mt-4">Endereço</h5>
+
+                    <div class="mb-3">
+                        <label class="form-label">CEP</label>
+                        <input type="text" name="zip_code" class="form-control"
+                               placeholder="00000-000" maxlength="9">
+                    </div>
+
+                    <div class="row">
+                        <div class="col-8 mb-3">
+                            <label class="form-label">Logradouro</label>
+                            <input type="text" name="street_name" class="form-control">
+                        </div>
+                        <div class="col-4 mb-3">
+                            <label class="form-label">Número</label>
+                            <input type="text" name="street_number" class="form-control">
+                        </div>
+                    </div>
+
+                    <div class="mb-3">
+                        <label class="form-label">Bairro</label>
+                        <input type="text" name="neighborhood" class="form-control">
+                    </div>
+
+                    <div class="row">
+                        <div class="col-8 mb-3">
+                            <label class="form-label">Cidade</label>
+                            <input type="text" name="city" class="form-control">
+                        </div>
+                        <div class="col-4 mb-3">
+                            <label class="form-label">UF</label>
+                            <input type="text" name="federal_unit" class="form-control"
+                                   placeholder="SP" maxlength="2">
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Botão de Submit -->
+                <button type="submit" class="btn btn-primary btn-lg w-100 mt-4">
+                    <i class="fas fa-lock me-2"></i>
+                    Finalizar Pagamento
+                </button>
+            </form>
+        </div>
+    </div>
+</div>
+
+<!-- Spinner Overlay -->
+<div class="spinner-overlay" id="spinner-overlay">
+    <div class="text-center text-white">
+        <div class="spinner-border mb-3" style="width: 4rem; height: 4rem;" role="status">
+            <span class="visually-hidden">Processando...</span>
+        </div>
+        <h4>Processando pagamento...</h4>
+        <p>Aguarde alguns instantes</p>
+    </div>
+</div>
+{% endblock %}
+
+{% block extra_js %}
+<script>
+document.addEventListener('DOMContentLoaded', function() {
+    // Elementos
+    const form = document.getElementById('payment-form');
+    const paymentMethodInput = document.getElementById('payment_method');
+    const paymentMethodCards = document.querySelectorAll('.payment-method-card');
+    const cardFields = document.getElementById('card-fields');
+    const pixFields = document.getElementById('pix-fields');
+    const boletoFields = document.getElementById('boleto-fields');
+    const spinnerOverlay = document.getElementById('spinner-overlay');
+    const alertContainer = document.getElementById('alert-container');
+
+    // Alternar método de pagamento
+    paymentMethodCards.forEach(card => {
+        card.addEventListener('click', function() {
+            const method = this.dataset.method;
+
+            // Remover active de todos
+            paymentMethodCards.forEach(c => c.classList.remove('active'));
+
+            // Adicionar active no clicado
+            this.classList.add('active');
+
+            // Atualizar input hidden
+            paymentMethodInput.value = method;
+
+            // Mostrar/ocultar campos específicos
+            cardFields.style.display = method === 'card' ? 'block' : 'none';
+            pixFields.style.display = method === 'pix' ? 'block' : 'none';
+            boletoFields.style.display = method === 'boleto' ? 'block' : 'none';
+
+            // Limpar valores dos campos ocultos
+            clearHiddenFields(method);
+
+            // Atualizar required nos campos
+            updateRequiredFields(method);
+        });
+    });
+
+    // Limpar valores dos campos ocultos
+    function clearHiddenFields(method) {
+        if (method !== 'card') {
+            // Limpar campos de cartão se não for cartão
+            document.querySelectorAll('#card-fields input').forEach(input => {
+                input.value = '';
+            });
+        }
+        
+        if (method !== 'boleto') {
+            // Limpar campos de boleto se não for boleto
+            document.querySelectorAll('#boleto-fields input').forEach(input => {
+                input.value = '';
+            });
+        }
+    }
+
+    // Atualizar campos obrigatórios baseado no método
+    function updateRequiredFields(method) {
+        // Remover required de todos os campos específicos
+        document.querySelectorAll('#card-fields input, #boleto-fields input').forEach(input => {
+            input.removeAttribute('required');
+        });
+
+        // Adicionar required nos campos do método selecionado
+        if (method === 'card') {
+            document.querySelectorAll('#card-fields input[name^="card"], #card-fields input[name^="expiration"], #card-fields input[name="security_code"], #card-fields input[name="cardholder_name"]').forEach(input => {
+                input.setAttribute('required', 'required');
+            });
+        } else if (method === 'boleto') {
+            document.querySelectorAll('#boleto-fields input').forEach(input => {
+                input.setAttribute('required', 'required');
+            });
+        }
+    }
+
+    // Máscaras
+    document.querySelector('input[name="identification_number"]').addEventListener('input', function(e) {
+        let value = e.target.value.replace(/\D/g, '');
+        if (value.length <= 11) {
+            value = value.replace(/(\d{3})(\d)/, '$1.$2');
+            value = value.replace(/(\d{3})(\d)/, '$1.$2');
+            value = value.replace(/(\d{3})(\d{1,2})$/, '$1-$2');
+        }
+        e.target.value = value;
+    });
+
+    document.querySelector('input[name="card_number"]')?.addEventListener('input', function(e) {
+        let value = e.target.value.replace(/\D/g, '');
+        value = value.replace(/(\d{4})/g, '$1 ').trim();
+        e.target.value = value;
+    });
+
+    document.querySelector('input[name="zip_code"]')?.addEventListener('input', function(e) {
+        let value = e.target.value.replace(/\D/g, '');
+        value = value.replace(/(\d{5})(\d)/, '$1-$2');
+        e.target.value = value;
+    });
+
+    // Submeter formulário
+    form.addEventListener('submit', async function(e) {
+        e.preventDefault();
+
+        // Mostrar spinner
+        spinnerOverlay.classList.add('active');
+
+        // Limpar alertas anteriores
+        alertContainer.innerHTML = '';
+
+        // Coletar dados do formulário
+        const formData = new FormData(form);
+        const data = Object.fromEntries(formData.entries());
+
+        // Remover campos vazios (exceto payment_method)
+        Object.keys(data).forEach(key => {
+            if (data[key] === '' && key !== 'payment_method') {
+                delete data[key];
+            }
+        });
+
+        console.log('Dados a enviar:', data);
+
+        try {
+            const response = await fetch('{% url "payments:api_create_payment" %}', {
+                method: 'POST',
+                headers: {
+                    'Content-Type': 'application/json',
+                    'X-CSRFToken': data.csrfmiddlewaretoken
+                },
+                body: JSON.stringify(data)
+            });
+
+            const result = await response.json();
+
+            spinnerOverlay.classList.remove('active');
+
+            if (response.ok && result.success) {
+                // Tratamento por método de pagamento
+                const paymentMethod = data.payment_method;
+                const mpData = result.data;
+
+                if (paymentMethod === 'pix') {
+                    // Redirecionar para página do PIX
+                    const pixUrl = mpData.point_of_interaction?.transaction_data?.ticket_url;
+                    if (pixUrl) {
+                        window.location.href = pixUrl;
+                    } else {
+                        showAlert('Erro ao gerar PIX', 'danger');
+                    }
+                } else if (paymentMethod === 'boleto') {
+                    // Redirecionar para boleto
+                    const boletoUrl = mpData.transaction_details?.external_resource_url;
+                    if (boletoUrl) {
+                        window.location.href = boletoUrl;
+                    } else {
+                        showAlert('Erro ao gerar Boleto', 'danger');
+                    }
+                } else if (paymentMethod === 'card') {
+                    // Cartão - mostrar resultado
+                    if (result.status === 'approved') {
+                        showAlert('Pagamento aprovado com sucesso!', 'success');
+                        setTimeout(() => {
+                            window.location.href = `{% url "payments:success" %}?payment_id=${result.payment_id}`;
+                        }, 2000);
+                    } else {
+                        showAlert(`Pagamento ${result.status}: ${mpData.status_detail || 'Verifique os dados'}`, 'warning');
+                    }
+                }
+            } else {
+                // Erro
+                const errorMsg = result.error || result.message || 'Erro ao processar pagamento';
+                showAlert(errorMsg, 'danger');
+            }
+
+        } catch (error) {
+            spinnerOverlay.classList.remove('active');
+            showAlert('Erro de conexão. Tente novamente.', 'danger');
+            console.error('Erro:', error);
+        }
+    });
+
+    // Função para mostrar alertas
+    function showAlert(message, type) {
+        const alert = document.createElement('div');
+        alert.className = `alert alert-${type} alert-dismissible fade show`;
+        alert.innerHTML = `
+            ${message}
+            <button type="button" class="btn-close" data-bs-dismiss="alert"></button>
+        `;
+        alertContainer.appendChild(alert);
+
+        // Auto-remover após 5 segundos
+        setTimeout(() => {
+            alert.remove();
+        }, 5000);
+    }
+});
+</script>
+{% endblock %}
