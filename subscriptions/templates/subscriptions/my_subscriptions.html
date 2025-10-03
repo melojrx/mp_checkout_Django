@@ -1,0 +1,354 @@
+{% extends "base.html" %}
+{% load static %}
+
+{% block title %}Minhas Assinaturas{% endblock %}
+
+{% block extra_css %}
+<style>
+    .subscriptions-container {
+        max-width: 1200px;
+        margin: 50px auto;
+    }
+
+    .subscription-card {
+        border: 2px solid #e0e0e0;
+        border-radius: 15px;
+        padding: 25px;
+        margin-bottom: 20px;
+        transition: all 0.3s;
+    }
+
+    .subscription-card:hover {
+        box-shadow: 0 5px 15px rgba(0,0,0,0.1);
+    }
+
+    .subscription-card.active {
+        border-color: #28a745;
+        background: #f0fff4;
+    }
+
+    .subscription-card.paused {
+        border-color: #ffc107;
+        background: #fff9e6;
+    }
+
+    .subscription-card.cancelled {
+        border-color: #dc3545;
+        background: #fff0f0;
+    }
+
+    .status-badge {
+        padding: 5px 15px;
+        border-radius: 20px;
+        font-weight: bold;
+        font-size: 0.85rem;
+    }
+
+    .status-badge.active {
+        background: #28a745;
+        color: white;
+    }
+
+    .status-badge.paused {
+        background: #ffc107;
+        color: #000;
+    }
+
+    .status-badge.cancelled {
+        background: #dc3545;
+        color: white;
+    }
+
+    .status-badge.pending {
+        background: #6c757d;
+        color: white;
+    }
+
+    .action-btn {
+        margin: 5px;
+    }
+
+    .invoice-table {
+        margin-top: 20px;
+    }
+
+    .spinner-overlay {
+        position: fixed;
+        top: 0;
+        left: 0;
+        width: 100%;
+        height: 100%;
+        background: rgba(0,0,0,0.7);
+        display: none;
+        justify-content: center;
+        align-items: center;
+        z-index: 9999;
+    }
+
+    .spinner-overlay.active {
+        display: flex;
+    }
+</style>
+{% endblock %}
+
+{% block content %}
+<div class="container subscriptions-container">
+    <div class="row">
+        <div class="col-12">
+            <h2 class="mb-4">
+                <i class="fas fa-list"></i>
+                Minhas Assinaturas
+            </h2>
+            
+            {% if user.is_authenticated %}
+            <div id="subscriptions-container">
+                <div class="text-center py-5">
+                    <div class="spinner-border text-primary" role="status">
+                        <span class="visually-hidden">Carregando...</span>
+                    </div>
+                </div>
+            </div>
+            {% else %}
+            <div class="alert alert-warning">
+                <i class="fas fa-exclamation-triangle"></i>
+                Você precisa fazer login para ver suas assinaturas.
+                <a href="/admin/login/?next=/subscriptions/my-subscriptions-page/" class="btn btn-primary ms-3">
+                    Fazer Login
+                </a>
+            </div>
+            {% endif %}
+        </div>
+    </div>
+</div>
+
+<!-- Spinner Overlay -->
+<div class="spinner-overlay" id="spinner-overlay">
+    <div class="text-center text-white">
+        <div class="spinner-border mb-3" style="width: 4rem; height: 4rem;" role="status">
+            <span class="visually-hidden">Processando...</span>
+        </div>
+        <h4>Processando...</h4>
+    </div>
+</div>
+{% endblock %}
+
+{% block extra_js %}
+<script>
+{% if user.is_authenticated %}
+document.addEventListener('DOMContentLoaded', function() {
+    loadSubscriptions();
+});
+
+async function loadSubscriptions() {
+    try {
+        const response = await fetch('/subscriptions/my-subscriptions/');
+        
+        if (!response.ok) {
+            throw new Error('Erro ao carregar assinaturas');
+        }
+
+        const subscriptions = await response.json();
+        
+        if (subscriptions.length === 0) {
+            showNoSubscriptionsMessage();
+            return;
+        }
+
+        renderSubscriptions(subscriptions);
+    } catch (error) {
+        console.error('Erro:', error);
+        showErrorMessage();
+    }
+}
+
+function renderSubscriptions(subscriptions) {
+    const container = document.getElementById('subscriptions-container');
+    
+    container.innerHTML = subscriptions.map(sub => `
+        <div class="subscription-card ${sub.status}">
+            <div class="row align-items-center">
+                <div class="col-md-6">
+                    <h4>${sub.plan_name}</h4>
+                    <p class="text-muted mb-2">${sub.payer_email}</p>
+                    <span class="status-badge ${sub.status}">
+                        ${getStatusIcon(sub.status)} ${sub.status_display}
+                    </span>
+                </div>
+                
+                <div class="col-md-3 text-center">
+                    <div class="mb-2">
+                        <strong style="font-size: 1.5rem; color: #0d6efd;">
+                            R$ ${sub.current_amount}
+                        </strong>
+                    </div>
+                    <small class="text-muted">
+                        ${sub.next_billing_date ? 
+                            'Próx cobrança: ' + formatDate(sub.next_billing_date) : 
+                            'Sem próxima cobrança'}
+                    </small>
+                </div>
+                
+                <div class="col-md-3 text-end">
+                    ${getActionButtons(sub)}
+                </div>
+            </div>
+            
+            <!-- Estatísticas -->
+            <div class="row mt-3">
+                <div class="col-md-4">
+                    <small class="text-muted">
+                        <i class="fas fa-check-circle text-success"></i>
+                        ${sub.payment_count} pagamento(s) aprovado(s)
+                    </small>
+                </div>
+                <div class="col-md-4">
+                    <small class="text-muted">
+                        <i class="fas fa-times-circle text-danger"></i>
+                        ${sub.failed_payment_count} falha(s)
+                    </small>
+                </div>
+                <div class="col-md-4">
+                    <small class="text-muted">
+                        <i class="fas fa-calendar"></i>
+                        Desde ${formatDate(sub.created_at)}
+                    </small>
+                </div>
+            </div>
+            
+            ${sub.card_last_four_digits ? `
+                <div class="mt-3">
+                    <small class="text-muted">
+                        <i class="fas fa-credit-card"></i>
+                        Cartão final ${sub.card_last_four_digits}
+                    </small>
+                </div>
+            ` : ''}
+        </div>
+    `).join('');
+}
+
+function getStatusIcon(status) {
+    const icons = {
+        'authorized': '✅',
+        'pending': '⏳',
+        'paused': '⏸️',
+        'cancelled': '❌'
+    };
+    return icons[status] || '❓';
+}
+
+function getActionButtons(sub) {
+    if (sub.status === 'authorized') {
+        return `
+            <button class="btn btn-warning btn-sm action-btn" onclick="pauseSubscription(${sub.id})">
+                <i class="fas fa-pause"></i> Pausar
+            </button>
+            <button class="btn btn-danger btn-sm action-btn" onclick="cancelSubscription(${sub.id})">
+                <i class="fas fa-times"></i> Cancelar
+            </button>
+        `;
+    } else if (sub.status === 'paused') {
+        return `
+            <button class="btn btn-success btn-sm action-btn" onclick="resumeSubscription(${sub.id})">
+                <i class="fas fa-play"></i> Retomar
+            </button>
+            <button class="btn btn-danger btn-sm action-btn" onclick="cancelSubscription(${sub.id})">
+                <i class="fas fa-times"></i> Cancelar
+            </button>
+        `;
+    } else if (sub.status === 'cancelled') {
+        return '<span class="text-muted">Assinatura cancelada</span>';
+    } else {
+        return '<span class="text-muted">Aguardando processamento</span>';
+    }
+}
+
+async function pauseSubscription(subscriptionId) {
+    if (!confirm('Tem certeza que deseja pausar esta assinatura?')) {
+        return;
+    }
+    
+    await performAction(subscriptionId, 'pause', 'pausar');
+}
+
+async function resumeSubscription(subscriptionId) {
+    if (!confirm('Deseja retomar esta assinatura?')) {
+        return;
+    }
+    
+    await performAction(subscriptionId, 'resume', 'retomar');
+}
+
+async function cancelSubscription(subscriptionId) {
+    if (!confirm('⚠️ ATENÇÃO: Esta ação é irreversível!\n\nTem certeza que deseja cancelar esta assinatura?')) {
+        return;
+    }
+    
+    await performAction(subscriptionId, 'cancel', 'cancelar');
+}
+
+async function performAction(subscriptionId, action, actionName) {
+    const spinner = document.getElementById('spinner-overlay');
+    spinner.classList.add('active');
+    
+    try {
+        const response = await fetch(`/subscriptions/${subscriptionId}/${action}/`, {
+            method: 'POST',
+            headers: {
+                'Content-Type': 'application/json',
+                'X-CSRFToken': '{{ csrf_token }}'
+            }
+        });
+        
+        const result = await response.json();
+        
+        if (response.ok) {
+            alert(`✅ Assinatura ${actionName === 'cancelar' ? 'cancelada' : actionName === 'pausar' ? 'pausada' : 'retomada'} com sucesso!`);
+            loadSubscriptions(); // Recarregar lista
+        } else {
+            throw new Error(result.error || `Erro ao ${actionName} assinatura`);
+        }
+        
+    } catch (error) {
+        console.error('Erro:', error);
+        alert('❌ Erro: ' + error.message);
+    } finally {
+        spinner.classList.remove('active');
+    }
+}
+
+function formatDate(dateString) {
+    const date = new Date(dateString);
+    return date.toLocaleDateString('pt-BR');
+}
+
+function showNoSubscriptionsMessage() {
+    const container = document.getElementById('subscriptions-container');
+    container.innerHTML = `
+        <div class="text-center py-5">
+            <i class="fas fa-inbox" style="font-size: 4rem; color: #ccc;"></i>
+            <h4 class="mt-3">Você ainda não tem assinaturas</h4>
+            <p class="text-muted">Explore nossos planos e escolha o ideal para você!</p>
+            <a href="/subscriptions/" class="btn btn-primary mt-3">
+                <i class="fas fa-search"></i> Ver Planos Disponíveis
+            </a>
+        </div>
+    `;
+}
+
+function showErrorMessage() {
+    const container = document.getElementById('subscriptions-container');
+    container.innerHTML = `
+        <div class="alert alert-danger">
+            <i class="fas fa-exclamation-triangle"></i>
+            <h4>Erro ao carregar assinaturas</h4>
+            <p>Tente novamente mais tarde.</p>
+            <button class="btn btn-primary" onclick="loadSubscriptions()">
+                <i class="fas fa-redo"></i> Tentar Novamente
+            </button>
+        </div>
+    `;
+}
+{% endif %}
+</script>
+{% endblock %}

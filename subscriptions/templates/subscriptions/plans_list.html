@@ -1,0 +1,249 @@
+{% extends "base.html" %}
+{% load static %}
+
+{% block title %}Planos de Assinatura{% endblock %}
+
+{% block extra_css %}
+<style>
+    .pricing-container {
+        padding: 60px 0;
+    }
+
+    .pricing-card {
+        border: 2px solid #e0e0e0;
+        border-radius: 15px;
+        padding: 30px;
+        text-align: center;
+        transition: all 0.3s;
+        height: 100%;
+        position: relative;
+    }
+
+    .pricing-card:hover {
+        transform: translateY(-10px);
+        box-shadow: 0 15px 30px rgba(0,0,0,0.15);
+        border-color: #0d6efd;
+    }
+
+    .pricing-card.featured {
+        border-color: #ffc107;
+        background: linear-gradient(135deg, #fff9e6 0%, #ffffff 100%);
+    }
+
+    .pricing-card.featured .badge-featured {
+        position: absolute;
+        top: -15px;
+        right: 20px;
+        background: #ffc107;
+        color: #000;
+        padding: 5px 15px;
+        border-radius: 20px;
+        font-weight: bold;
+        font-size: 0.85rem;
+    }
+
+    .plan-name {
+        font-size: 1.8rem;
+        font-weight: bold;
+        color: #333;
+        margin-bottom: 10px;
+    }
+
+    .plan-price {
+        font-size: 3rem;
+        font-weight: bold;
+        color: #0d6efd;
+        margin: 20px 0;
+    }
+
+    .plan-price small {
+        font-size: 1.2rem;
+        color: #666;
+    }
+
+    .plan-frequency {
+        color: #666;
+        font-size: 0.9rem;
+        margin-bottom: 20px;
+    }
+
+    .trial-badge {
+        background: #28a745;
+        color: white;
+        padding: 5px 15px;
+        border-radius: 20px;
+        display: inline-block;
+        margin-bottom: 20px;
+        font-size: 0.85rem;
+    }
+
+    .features-list {
+        list-style: none;
+        padding: 0;
+        margin: 30px 0;
+        text-align: left;
+    }
+
+    .features-list li {
+        padding: 10px 0;
+        border-bottom: 1px solid #f0f0f0;
+        color: #555;
+    }
+
+    .features-list li i {
+        color: #28a745;
+        margin-right: 10px;
+    }
+
+    .btn-subscribe {
+        width: 100%;
+        padding: 15px;
+        font-size: 1.1rem;
+        font-weight: bold;
+        border-radius: 10px;
+        transition: all 0.3s;
+    }
+
+    .btn-subscribe:hover {
+        transform: scale(1.05);
+    }
+</style>
+{% endblock %}
+
+{% block content %}
+<div class="container pricing-container">
+    <div class="row">
+        <div class="col-12 text-center mb-5">
+            <h1 class="display-4">Escolha seu Plano</h1>
+            <p class="lead text-muted">Selecione o plano ideal para suas necessidades</p>
+        </div>
+    </div>
+
+    <div class="row" id="plans-container">
+        <!-- Os planos serão carregados via JavaScript -->
+        <div class="col-12 text-center">
+            <div class="spinner-border text-primary" role="status">
+                <span class="visually-hidden">Carregando planos...</span>
+            </div>
+        </div>
+    </div>
+</div>
+{% endblock %}
+
+{% block extra_js %}
+<script>
+document.addEventListener('DOMContentLoaded', function() {
+    loadPlans();
+});
+
+async function loadPlans() {
+    try {
+        const response = await fetch('/subscriptions/plans/');
+        
+        if (!response.ok) {
+            throw new Error('Erro ao carregar planos');
+        }
+
+        const plans = await response.json();
+        
+        if (plans.length === 0) {
+            showNoPlansMessage();
+            return;
+        }
+
+        renderPlans(plans);
+    } catch (error) {
+        console.error('Erro:', error);
+        showErrorMessage();
+    }
+}
+
+function renderPlans(plans) {
+    const container = document.getElementById('plans-container');
+    
+    const colClass = plans.length === 1 ? 'col-md-8 offset-md-2' : 
+                     plans.length === 2 ? 'col-md-6' : 
+                     'col-md-4';
+    
+    container.innerHTML = plans.map(plan => `
+        <div class="${colClass} mb-4">
+            <div class="pricing-card ${plan.is_featured ? 'featured' : ''}">
+                ${plan.is_featured ? '<span class="badge-featured">⭐ Mais Popular</span>' : ''}
+                
+                <h3 class="plan-name">${plan.name}</h3>
+                
+                ${plan.has_trial && plan.trial_display ? 
+                    `<span class="trial-badge">🎁 ${plan.trial_display}</span>` : ''}
+                
+                <div class="plan-price">
+                    ${plan.price_display}
+                    <small>/${plan.frequency_display}</small>
+                </div>
+                
+                <p class="text-muted">${plan.description}</p>
+                
+                <ul class="features-list">
+                    ${plan.features.map(feature => `
+                        <li><i class="fas fa-check-circle"></i> ${feature}</li>
+                    `).join('')}
+                    
+                    ${plan.repetitions ? 
+                        `<li><i class="fas fa-calendar-alt"></i> ${plan.repetitions} cobranças</li>` : 
+                        '<li><i class="fas fa-infinity"></i> Assinatura recorrente</li>'}
+                    
+                    <li><i class="fas fa-calendar-day"></i> Cobrança todo dia ${plan.billing_day}</li>
+                </ul>
+                
+                <button 
+                    class="btn btn-primary btn-subscribe" 
+                    onclick="subscribeToPlan(${plan.id}, '${plan.name}')">
+                    <i class="fas fa-rocket"></i> Assinar Agora
+                </button>
+            </div>
+        </div>
+    `).join('');
+}
+
+function subscribeToPlan(planId, planName) {
+    // Verificar se usuário está logado
+    {% if user.is_authenticated %}
+        // Redirecionar para checkout
+        window.location.href = `/subscriptions/checkout/${planId}/`;
+    {% else %}
+        // Salvar plano escolhido e redirecionar para login
+        sessionStorage.setItem('selectedPlan', planId);
+        sessionStorage.setItem('selectedPlanName', planName);
+        window.location.href = '/login/?next=/subscriptions/checkout/' + planId + '/';
+    {% endif %}
+}
+
+function showNoPlansMessage() {
+    const container = document.getElementById('plans-container');
+    container.innerHTML = `
+        <div class="col-12 text-center">
+            <div class="alert alert-info">
+                <i class="fas fa-info-circle"></i>
+                <h4>Nenhum plano disponível</h4>
+                <p>Estamos preparando nossos planos. Volte em breve!</p>
+            </div>
+        </div>
+    `;
+}
+
+function showErrorMessage() {
+    const container = document.getElementById('plans-container');
+    container.innerHTML = `
+        <div class="col-12 text-center">
+            <div class="alert alert-danger">
+                <i class="fas fa-exclamation-triangle"></i>
+                <h4>Erro ao carregar planos</h4>
+                <p>Tente novamente mais tarde.</p>
+                <button class="btn btn-primary mt-3" onclick="loadPlans()">
+                    <i class="fas fa-redo"></i> Tentar Novamente
+                </button>
+            </div>
+        </div>
+    `;
+}
+</script>
+{% endblock %}

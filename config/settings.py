@@ -32,6 +32,7 @@ INSTALLED_APPS = [
 
     # Local apps
     'payments',
+    'subscriptions',
 ]
 
 MIDDLEWARE = [
@@ -200,3 +201,8 @@ if not DEBUG:
     SECURE_HSTS_SECONDS = 31536000
     SECURE_HSTS_INCLUDE_SUBDOMAINS = True
     SECURE_HSTS_PRELOAD = True
+
+# Authentication URLs
+LOGIN_URL = '/login/'
+LOGIN_REDIRECT_URL = '/subscriptions/'
+LOGOUT_REDIRECT_URL = '/'

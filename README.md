@@ -13,6 +13,15 @@ Este é um **app Django reutilizável** para integração com MercadoPago, pront
 - [Testes](#testes)
 - [Deploy](#deploy)
 
+## 🧪 Documentação de Testes
+
+**📚 [Dados Completos para Testes](docs/DADOS_TESTE_COMPLETOS.md)** - Guia completo com:
+- Contas de teste do MercadoPago
+- Cartões de teste (Mastercard, Visa, Amex, Elo)
+- CPFs de teste e simulação de resultados
+- Fluxos de teste passo a passo
+- Exemplos práticos e troubleshooting
+
 ---
 
 ## ✨ Recursos
@@ -347,19 +356,52 @@ Visualize e gerencie pagamentos e webhooks.
 
 ## 🔔 Webhooks
 
-O MercadoPago envia notificações quando o status de um pagamento muda.
+O MercadoPago envia notificações quando o status de um pagamento ou assinatura muda.
 
-### 1. Configurar Webhook no Painel MP
+### 📍 Endpoints de Webhook
+
+- **Payments:** `https://seudominio.com/payments/api/webhook/`
+- **Subscriptions:** `https://seudominio.com/subscriptions/webhook/`
+
+### 🏠 Desenvolvimento Local (ngrok)
+
+Para testar webhooks localmente, use **ngrok**:
+
+```bash
+# Iniciar tudo de uma vez
+./start_dev_with_webhooks.sh
+
+# Ou manualmente:
+# Terminal 1: Django
+python manage.py runserver
+
+# Terminal 2: ngrok
+ngrok http 8000
+```
+
+**Documentação completa:** [docs/WEBHOOKS_LOCAL_NGROK.md](docs/WEBHOOKS_LOCAL_NGROK.md)
+
+### 🌐 Configurar no Mercado Pago
 
 1. Acesse: https://www.mercadopago.com.br/developers/panel/webhooks
-2. Adicione a URL: `https://seudominio.com/payments/api/webhook/`
-3. Selecione eventos: `payment.created` e `payment.updated`
+2. Adicione as URLs:
+   - Payments: `https://SEU-NGROK.ngrok-free.app/payments/api/webhook/`
+   - Subscriptions: `https://SEU-NGROK.ngrok-free.app/subscriptions/webhook/`
+3. Selecione eventos:
+   - **Payments:** `payment.created`, `payment.updated`
+   - **Subscriptions:** `subscription.*` (todos)
 
-### 2. Endpoint
+### 🔍 Monitorar Webhooks
 
-**POST** `/payments/api/webhook/`
+```bash
+# Ver logs em tempo real
+tail -f logs/mercadopago.log | grep WEBHOOK
 
-Este endpoint é chamado automaticamente pelo MercadoPago.
+# Ver no banco de dados
+python manage.py shell
+>>> from subscriptions.models import SubscriptionWebhook
+>>> SubscriptionWebhook.objects.all().order_by('-created_at')[:5]
+```
 
 ---
 
