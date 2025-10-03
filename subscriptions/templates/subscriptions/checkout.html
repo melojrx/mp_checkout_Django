@@ -237,31 +237,31 @@ console.log('✅ Campos do MP montados');
 // Handler do formulário
 document.getElementById('subscription-form').addEventListener('submit', async function(event) {
     event.preventDefault();
-    
+
     const submitBtn = document.getElementById('submit-btn');
     const spinner = document.getElementById('spinner-overlay');
-    
+
     try {
         // Desabilitar botão
         submitBtn.disabled = true;
         submitBtn.innerHTML = '<i class="fas fa-spinner fa-spin me-2"></i>Processando...';
         spinner.classList.add('active');
-        
-        console.log('🔐 Criando token do cartão...');
-        
+
+        console.log('🔐 Criando token do cartão (compatível com assinaturas)...');
+
         // Criar token usando os campos montados do MP
         const tokenResponse = await mp.fields.createCardToken({
             cardholderName: document.getElementById('cardholderName').value,
             identificationType: 'CPF',
             identificationNumber: document.getElementById('payer_identification').value.replace(/\D/g, '')
         });
-        
+
         console.log('✅ Token criado:', tokenResponse);
-        
+
         if (!tokenResponse || !tokenResponse.id) {
             throw new Error('Falha ao gerar token do cartão');
         }
-        
+
         // Enviar ao backend
         console.log('📤 Enviando dados para o backend...');
         const response = await fetch('/subscriptions/subscribe/', {
@@ -274,19 +274,18 @@ document.getElementById('subscription-form').addEventListener('submit', async fu
                 plan_id: parseInt(document.getElementById('plan_id').value),
                 card_token: tokenResponse.id,
                 payer_email: document.getElementById('payer_email').value,
-                payer_identification: document.getElementById('payer_identification').value.replace(/\D/g, ''),
-                use_customer_flow: true
+                payer_identification: document.getElementById('payer_identification').value.replace(/\D/g, '')
             })
         });
-        
+
         const result = await response.json();
         console.log('📥 Resposta do backend:', result);
-        
+
         if (response.ok) {
-            alert('✅ Assinatura criada com sucesso!\n\nID: ' + result.subscription_id);
+            alert('✅ Assinatura criada com sucesso!');
             window.location.href = '/subscriptions/my-subscriptions-page/';
         } else {
-            throw new Error(result.error || 'Erro ao criar assinatura');
+            throw new Error(result.message || result.error || 'Erro ao criar assinatura');
         }
     } catch (error) {
         console.error('❌ Erro completo:', error);

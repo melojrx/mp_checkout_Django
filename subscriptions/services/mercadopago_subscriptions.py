@@ -102,10 +102,15 @@ class MercadoPagoSubscriptions:
         if not self.__access_token:
             raise ValueError("MP_ACCESS_TOKEN não configurado no .env")
 
+        self.__is_sandbox = self.__access_token.startswith('TEST-')
+
         self.__headers = {
             'Content-Type': 'application/json',
             'Authorization': f'Bearer {self.__access_token}',
         }
+
+        if self.__is_sandbox:
+            self.__headers['X-scope'] = 'stage'
 
         logger.info("MercadoPagoSubscriptions service inicializado")
 
@@ -260,12 +265,28 @@ class MercadoPagoSubscriptions:
             # Verificar erros HTTP
             if not response.ok:
                 error_message = self._parse_error_message(response_data)
-                logger.error(f"Erro MP Subscriptions {response.status_code}: {error_message}")
+                logger.error(f"❌ Erro MP Subscriptions {response.status_code}: {error_message}")
+                logger.error(f"[DEBUG] URL chamada: {url}")
+                logger.error(f"[DEBUG] Headers: Authorization=Bearer *****, X-Idempotency-Key={idempotency_key[:8]}...")
+                logger.error(f"[DEBUG] Payload sanitizado: {self._sanitize_payload(payload)}")
+                logger.error(f"[DEBUG] Resposta completa do MP: {response_data}")
+
+                # Logs específicos para erro 404 (card token não encontrado)
                 if response.status_code == 404:
-                    logger.error(f"[DEBUG SUBS 404] URL chamada: {url}")
-                    logger.error(f"[DEBUG SUBS 404] Payload bruto sanitizado: {self._sanitize_payload(payload)}")
-                    logger.error(f"[DEBUG SUBS 404] Resposta completa: {response_data}")
-                logger.debug(f"Response completa: {response_data}")
+                    if 'card token' in str(response_data).lower():
+                        logger.error(
+                            "[ANÁLISE 404] Erro relacionado a CARD TOKEN. Possíveis causas:\n"
+                            "  1. Token expirado (validade: 7 dias)\n"
+                            "  2. Token já usado (tokens são de uso único)\n"
+                            "  3. Token inválido ou incompatível com endpoint /preapproval\n"
+                            "  4. Token gerado para pagamentos únicos em vez de assinaturas"
+                        )
+                    elif 'preapproval_plan' in str(response_data).lower():
+                        logger.error(
+                            "[ANÁLISE 404] Erro relacionado a PLANO. Possíveis causas:\n"
+                            "  1. preapproval_plan_id não existe no Mercado Pago\n"
+                            "  2. Plano foi deletado ou está inativo"
+                        )
 
                 raise MercadoPagoSubscriptionException(
                     message=error_message,
@@ -273,7 +294,8 @@ class MercadoPagoSubscriptions:
                     response_data=response_data
                 )
 
-            logger.info("Requisição bem-sucedida")
+            logger.info("✅ Requisição bem-sucedida")
+            logger.debug(f"[DEBUG] Resposta do MP: {response_data}")
             return response_data
 
         except requests.exceptions.Timeout:
@@ -599,24 +621,28 @@ class MercadoPagoSubscriptions:
         preapproval_plan_id: str,
         payer_email: str,
         card_token_id: Optional[str] = None,
-        card_id: Optional[str] = None,
         external_reference: Optional[str] = None,
         back_url: Optional[str] = None,
+        card_id: Optional[str] = None,
         **kwargs
     ) -> dict:
         """
         Cria uma assinatura de cliente a um plano.
 
+        Conforme documentação oficial:
+        - docs/subscriptions-associated-plan.pt.md
+        - docs/subscription-no-associated-plan-authorized-payments.pt.md
+
         Args:
             preapproval_plan_id: ID do plano (criado com create_plan)
             payer_email: Email do cliente
-            card_token_id: Token do cartão (obtido via SDK frontend)
+            card_token_id: Token do cartão (obtido via SDK frontend mp.fields.createCardToken)
+            card_id: ID de cartão salvo no customer (use_customer_flow)
             external_reference: Referência única do sistema (UUID recomendado)
             back_url: URL de retorno após sucesso
-            **kwargs: Outros parâmetros:
-                - status: 'authorized' (padrão) ou 'pending'
-                - auto_recurring.start_date: Data de início (ISO 8601)
-                - auto_recurring.end_date: Data de término (opcional)
+            **kwargs: Outros parâmetros obrigatórios:
+                - reason: Descrição da assinatura
+                - auto_recurring: dict com frequency, frequency_type, start_date, transaction_amount, currency_id
 
         Returns:
             dict: Assinatura criada contendo:
@@ -633,10 +659,18 @@ class MercadoPagoSubscriptions:
         Example:
             >>> subscription = mp_subs.create_subscription(
             ...     preapproval_plan_id="2c938084726fca480172750000000000",
-            ...     payer_email="cliente@email.com",
+            ...     payer_email="test_user@testuser.com",
             ...     card_token_id="abc123token",
             ...     external_reference=str(uuid.uuid4()),
-            ...     back_url="https://seusite.com/sucesso"
+            ...     back_url="https://seusite.com/sucesso",
+            ...     reason="Plano Premium",
+            ...     auto_recurring={
+            ...         "frequency": 1,
+            ...         "frequency_type": "months",
+            ...         "start_date": "2025-10-03T10:00:00.000Z",
+            ...         "transaction_amount": 99.90,
+            ...         "currency_id": "BRL"
+            ...     }
             ... )
             >>> print(subscription['id'])  # ID da assinatura
         """
@@ -645,38 +679,40 @@ class MercadoPagoSubscriptions:
         if not external_reference:
             external_reference = str(uuid.uuid4())
 
-        # Estrutura base do payload conforme documentação oficial
+        # Validar parâmetros obrigatórios
+        if 'reason' not in kwargs:
+            raise MercadoPagoSubscriptionException('Parâmetro "reason" é obrigatório')
+        if 'auto_recurring' not in kwargs:
+            raise MercadoPagoSubscriptionException('Parâmetro "auto_recurring" é obrigatório')
+        if not card_token_id and not card_id:
+            raise MercadoPagoSubscriptionException('Parâmetro "card_token_id" ou "card_id" é obrigatório')
+
+        # Estrutura do payload conforme documentação oficial
+        # Ordem dos campos conforme docs/subscriptions-associated-plan.pt.md:69-92
         payload = {
             'preapproval_plan_id': preapproval_plan_id,
-            'payer_email': payer_email,
+            'reason': kwargs.pop('reason'),
             'external_reference': external_reference,
-            'status': 'authorized',  # Autoriza imediatamente
+            'payer_email': payer_email,
+            'auto_recurring': kwargs.pop('auto_recurring'),
+            'status': 'authorized',  # Conforme docs, status deve ser 'authorized'
         }
 
-        # Adicionar back_url SE fornecido (opcional conforme docs)
+        if card_id:
+            payload['card_id'] = card_id
+        else:
+            payload['card_token_id'] = card_token_id
+
+        # Adicionar back_url se fornecido
         if back_url:
             payload['back_url'] = back_url
 
-        # Prioridade: card_id (customer card) > card_token_id
-        # IMPORTANTE: Conforme docs oficiais, card_token_id deve ser enviado ANTES de status
-        if card_id:
-            payload['card_id'] = card_id
-            logger.info(f"[CREATE_SUBSCRIPTION] Usando card_id: {card_id[:10]}...")
-        elif card_token_id:
-            payload['card_token_id'] = card_token_id
-            logger.info(f"[CREATE_SUBSCRIPTION] Usando card_token_id: {card_token_id[:10]}...")
-        else:
-            raise MercadoPagoSubscriptionException('É necessário fornecer card_token_id ou card_id')
-
-        # Adicionar outros parâmetros opcionais (ex: reason, auto_recurring)
-        if 'reason' in kwargs:
-            payload['reason'] = kwargs.pop('reason')
-        
+        # Adicionar outros parâmetros opcionais restantes
         payload.update(kwargs)
 
         # DEBUG: log detalhado antes do POST (sanitizado)
         debug_payload = self._sanitize_payload(payload)
-        logger.debug(f"[DEBUG SUBS] Payload preapproval sanitizado: {debug_payload}")
+        logger.info(f"[CREATE_SUBSCRIPTION] Payload preapproval (sanitizado): {debug_payload}")
 
         try:
             result = self.__post('/preapproval', payload)
@@ -684,10 +720,9 @@ class MercadoPagoSubscriptions:
             # Logar detalhe adicional quando erro for relacionado a card token
             if e.status_code == 404 and 'card token' in str(e).lower():
                 logger.error(
-                    "[DEBUG SUBS] 404 ao criar assinatura: possivel incompatibilidade do token gerado pela SDK v2. "
-                    "Verificar se o token criado via mp.fields.createCardToken() é aceito em /preapproval."
+                    "[DEBUG SUBS] 404 ao criar assinatura: possível incompatibilidade do token. "
+                    "Verifique se o token foi gerado corretamente via mp.fields.createCardToken()"
                 )
-                logger.error(f"[DEBUG SUBS] card_token_id enviado: {card_token_id}")
             raise
 
         logger.info(f"Assinatura criada com sucesso. ID: {result.get('id')}")

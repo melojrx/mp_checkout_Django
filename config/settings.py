@@ -182,6 +182,11 @@ LOGGING = {
             'level': 'INFO',
             'propagate': False,
         },
+        'subscriptions': {
+            'handlers': ['file', 'console'],
+            'level': 'INFO',
+            'propagate': False,
+        },
         'django': {
             'handlers': ['console'],
             'level': 'INFO',

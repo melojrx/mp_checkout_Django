@@ -1,12 +1,15 @@
-# 🚀 Setup - Django MercadoPago Payments App
+# 🚀 Setup - Django MercadoPago Payments & Subscriptions
 
-Este é um **app Django reutilizável** para integração com MercadoPago, pronto para ser usado em qualquer projeto Django.
+Este repositório entrega um **framework completo para cobrança recorrente (assinaturas) e pagamentos avulsos** via Mercado Pago, pronto para ser plugado em qualquer SaaS construído com Django. Ele inclui experiências web prontas, serviços REST, webhooks e utilidades para rodar o fluxo ponta a ponta em desenvolvimento, homologação e produção.
 
 ## 📋 Índice
 
+- [Visao Geral](#visao-geral)
+- [Execucao local rapida](#execucao-local-rapida)
+- [Integracao em outro projeto Django](#integracao-em-outro-projeto-django)
 - [Recursos](#recursos)
-- [Instalação](#instalação)
-- [Configuração](#configuração)
+- [Instalacao](#instalacao)
+- [Configuracao](#configuracao)
 - [Uso](#uso)
 - [API Endpoints](#api-endpoints)
 - [Webhooks](#webhooks)
@@ -16,15 +19,134 @@ Este é um **app Django reutilizável** para integração com MercadoPago, pront
 ## 🧪 Documentação de Testes
 
 **📚 [Dados Completos para Testes](docs/DADOS_TESTE_COMPLETOS.md)** - Guia completo com:
+
 - Contas de teste do MercadoPago
 - Cartões de teste (Mastercard, Visa, Amex, Elo)
 - CPFs de teste e simulação de resultados
 - Fluxos de teste passo a passo
 - Exemplos práticos e troubleshooting
 
+
+## Visao Geral
+
+O projeto está dividido em dois apps Django reutilizáveis:
+
+- `payments/`: pagamentos únicos com cartão, PIX ou boleto.
+- `subscriptions/`: criação, cobrança e gestão de assinaturas Mercado Pago (incluindo customer flow, cartão salvo, mock seguro para ambiente de sandbox e testes E2E com Playwright).
+
+Além dos apps, o repositório inclui script de automação (`scripts/test_subscription_e2e.py`), documentação completa dos fluxos, templates prontos e configuração de logs padronizada.
+
+## Execucao local rapida
+
+1. **Pré-requisitos**
+    - Python 3.12+
+    - Node 18+ (apenas se quiser executar o Playwright E2E)
+    - `xvfb` (opcional para rodar Playwright em ambientes headless)
+
+2. **Instale dependências Python**
+
+    ```bash
+    python -m venv venv
+    source venv/bin/activate
+    pip install -r requirements.txt
+    ```
+
+3. **Configure variáveis de ambiente**
+
+    ```bash
+    cp .env.example .env  # se existir
+    # Edite .env com suas credenciais Mercado Pago (test token em DEV)
+    ```
+
+4. **Aplique migrações e crie usuários de teste**
+
+    ```bash
+    python manage.py migrate
+    python manage.py createsuperuser  # opcional
+    python create_test_users.py       # popula credenciais demo utilizadas pelo Playwright
+    ```
+
+5. **Suba o servidor local**
+
+    ```bash
+    python manage.py runserver
+    ```
+
+6. **(Opcional) Execute o fluxo E2E com Playwright**
+
+    ```bash
+    # Requer playwright instalado (npm install && npx playwright install) ou pip install playwright
+    xvfb-run -a python scripts/test_subscription_e2e.py
+    ```
+
+> Dica: use `./start_dev_with_webhooks.sh` para subir Django + ngrok automaticamente e ter webhooks ativos em sandbox.
+
+## Integracao em outro projeto Django
+
+Se quiser usar apenas os apps sem todo o projeto de demonstração, siga este checklist:
+
+1. **Copie os apps reutilizáveis**
+    - `payments/`
+    - `subscriptions/`
+    - `payments/services` e `subscriptions/services`
+    - `templates/payments/` e `templates/subscriptions/` (opcionais)
+
+2. **Atualize `INSTALLED_APPS`**
+
+    ```python
+    INSTALLED_APPS += [
+         'rest_framework',
+         'corsheaders',
+         'payments',
+         'subscriptions',
+    ]
+    ```
+
+3. **Inclua URLs**
+
+    ```python
+    urlpatterns += [
+         path('payments/', include('payments.urls')),
+         path('subscriptions/', include('subscriptions.urls')),
+    ]
+    ```
+
+4. **Variáveis de ambiente obrigatórias**
+
+    ```env
+    MP_ACCESS_TOKEN=TEST-XXXXXXXXXXXXXXXXXX
+    MP_BASE_API_URL=https://api.mercadopago.com
+    MP_PUBLIC_KEY=SEU_PUBLIC_KEY  # usado em templates JS
+    ```
+
+5. **Logging recomendado**
+
+    ```python
+    LOGGING['loggers']['payments'] = LOGGING['loggers']['subscriptions'] = {
+         'handlers': ['file', 'console'],
+         'level': 'INFO',
+         'propagate': False,
+    }
+    ```
+
+6. **Migrações**
+
+    ```bash
+    python manage.py migrate payments
+    python manage.py migrate subscriptions
+    ```
+
+7. **Webhooks**
+    - Configure os endpoints no painel do Mercado Pago conforme seção [Webhooks](#webhooks).
+    - Em sandbox/DEBUG, o app oferece fallback mock para assinaturas quando a API retorna 4xx/5xx por política.
+
+8. **Teste o fluxo completo**
+    - Utilize os cartões de teste listados abaixo.
+    - Rode o script Playwright para validar o fluxo com customer flow + cartão salvo.
+
 ---
 
-## ✨ Recursos
+## Recursos
 
 - ✅ **Pagamento com Cartão de Crédito** (com parcelamento)
 - ✅ **Pagamento via PIX** (QR Code)
@@ -37,10 +159,12 @@ Este é um **app Django reutilizável** para integração com MercadoPago, pront
 - ✅ **Webhooks para notificações**
 - ✅ **Templates responsivos**
 - ✅ **Cache para consultas**
+- ✅ **Fluxo de Assinaturas com customer/card salvo e fallback inteligente em sandbox**
+- ✅ **Teste E2E automatizado com Playwright**
 
 ---
 
-## 📦 Instalação
+## Instalacao
 
 ### 1. Copiar o app para seu projeto
 
@@ -56,6 +180,7 @@ pip install -r requirements_django.txt
 ```
 
 **Dependências principais:**
+
 - Django 5.0.1
 - djangorestframework 3.14.0
 - python-decouple 3.8
@@ -103,7 +228,7 @@ MIDDLEWARE = [
 
 ---
 
-## ⚙️ Configuração
+## Configuracao
 
 ### 1. Variáveis de Ambiente
 
@@ -123,7 +248,8 @@ DATABASE_URL=postgresql://user:password@localhost:5432/dbname
 ```
 
 **Como obter o Access Token do Mercado Pago:**
-1. Acesse: https://www.mercadopago.com.br/developers/panel
+
+1. Acesse o [Mercado Pago Developers Panel](https://www.mercadopago.com.br/developers/panel)
 2. Vá em "Credenciais"
 3. Copie o **Access Token de Teste** (para desenvolvimento)
 4. Em produção, use o **Access Token de Produção**
@@ -254,7 +380,7 @@ python manage.py runserver
 
 ---
 
-## 🎯 Uso
+## Uso
 
 ### Interface Web
 
@@ -270,13 +396,14 @@ Visualize e gerencie pagamentos e webhooks.
 
 ---
 
-## 🔌 API Endpoints
+## API Endpoints
 
 ### 1. Criar Pagamento
 
 **POST** `/payments/api/create/`
 
 **Request Body (Cartão):**
+
 ```json
 {
   "payment_method": "card",
@@ -294,6 +421,7 @@ Visualize e gerencie pagamentos e webhooks.
 ```
 
 **Request Body (PIX):**
+
 ```json
 {
   "payment_method": "pix",
@@ -305,6 +433,7 @@ Visualize e gerencie pagamentos e webhooks.
 ```
 
 **Response:**
+
 ```json
 {
   "success": true,
@@ -320,6 +449,7 @@ Visualize e gerencie pagamentos e webhooks.
 **GET** `/payments/api/<payment_id>/status/`
 
 **Response:**
+
 ```json
 {
   "id": 123,
@@ -336,11 +466,13 @@ Visualize e gerencie pagamentos e webhooks.
 **GET** `/payments/api/`
 
 **Query Params:**
+
 - `status`: Filtrar por status
 - `payment_method`: Filtrar por método
 - `email`: Filtrar por email
 
 **Response:**
+
 ```json
 [
   {
@@ -354,7 +486,7 @@ Visualize e gerencie pagamentos e webhooks.
 
 ---
 
-## 🔔 Webhooks
+## Webhooks
 
 O MercadoPago envia notificações quando o status de um pagamento ou assinatura muda.
 
@@ -383,7 +515,7 @@ ngrok http 8000
 
 ### 🌐 Configurar no Mercado Pago
 
-1. Acesse: https://www.mercadopago.com.br/developers/panel/webhooks
+1. Acesse a [configuração de Webhooks do Mercado Pago](https://www.mercadopago.com.br/developers/panel/webhooks)
 2. Adicione as URLs:
    - Payments: `https://SEU-NGROK.ngrok-free.app/payments/api/webhook/`
    - Subscriptions: `https://SEU-NGROK.ngrok-free.app/subscriptions/webhook/`
@@ -405,7 +537,7 @@ python manage.py shell
 
 ---
 
-## 🧪 Testes
+## Testes
 
 ### Cartões de Teste
 
@@ -416,11 +548,11 @@ Use os cartões de teste oficiais do MercadoPago:
 | Aprovado | APRO | 5031 4332 1540 6351 | 123 | 11/2025 |
 | Rejeitado | OTHE | 5031 4332 1540 6351 | 123 | 11/2025 |
 
-**Documentação completa:** https://www.mercadopago.com.br/developers/pt/docs/your-integrations/test/cards
+**Documentação completa:** [Cartões de teste do Mercado Pago](https://www.mercadopago.com.br/developers/pt/docs/your-integrations/test/cards)
 
 ---
 
-## 🚀 Deploy
+## Deploy
 
 ### 1. Variáveis de Ambiente (Produção)
 
@@ -489,7 +621,7 @@ Verifique se o arquivo `.env` está na raiz e se contém `MP_ACCESS_TOKEN`.
 
 ### Pagamento sempre rejeitado
 
-Use cartões de teste oficiais: https://www.mercadopago.com.br/developers/pt/docs/your-integrations/test/cards
+Use cartões de teste oficiais: [Cartões de teste do Mercado Pago](https://www.mercadopago.com.br/developers/pt/docs/your-integrations/test/cards)
 
 ### Webhook não funciona
 
@@ -501,16 +633,16 @@ Use cartões de teste oficiais: https://www.mercadopago.com.br/developers/pt/doc
 
 ## 📚 Referências
 
-- **API MercadoPago**: https://www.mercadopago.com.br/developers/pt/reference
-- **Cartões de Teste**: https://www.mercadopago.com.br/developers/pt/docs/your-integrations/test/cards
-- **Webhooks**: https://www.mercadopago.com.br/developers/pt/docs/your-integrations/notifications/webhooks
+- **API MercadoPago**: [Documentação oficial](https://www.mercadopago.com.br/developers/pt/reference)
+- **Cartões de Teste**: [Catálogo completo de cartões](https://www.mercadopago.com.br/developers/pt/docs/your-integrations/test/cards)
+- **Webhooks**: [Guia de notificações](https://www.mercadopago.com.br/developers/pt/docs/your-integrations/notifications/webhooks)
 - **Guia Completo**: `docs/Guia_integracao_MP_Django.md`
 
 ---
 
 ## 📄 Licença
 
-Este app é fornecido como template para uso em projetos Django.
+Distribuído sob a licença MIT. Consulte o arquivo [`LICENSE`](LICENSE) para detalhes e crédito ao desenvolvedor Júnior Melo (`jrmeloafrf@gmail.com`).
 
 ---
 
